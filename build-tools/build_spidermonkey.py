@@ -602,8 +602,12 @@ def js_libs(objdir, os_name):
     """SpiderMonkey 嵌入時要連結的東西：照 js shell 的連結清單（js/src/shell/js.list）取 mfbt、mozglue、
     fmt、zlib 等物件檔（去掉 shell 自己的與 editline），加上 js_static、jsrust、pure_virtual 靜態函式庫。"""
     shell_dir = os.path.join(objdir, "js", "src", "shell")
+    # 清單檔名是「程式名把 . 換成 _」：Windows 的程式名是 js.exe，所以叫 js_exe.list
+    list_path = next((p for p in (os.path.join(shell_dir, n) for n in ("js.list", "js_exe.list")) if os.path.exists(p)), None)
+    if not list_path:
+        raise SystemExit(f"找不到 js shell 的連結清單（js.list／js_exe.list）：{shell_dir}")
     objs = []
-    with open(os.path.join(shell_dir, "js.list"), encoding="utf-8") as f:
+    with open(list_path, encoding="utf-8") as f:
         for line in f:
             rel = line.strip()
             if not rel or "js_src_shell" in rel or "editline" in rel.replace("\\", "/"):
@@ -649,7 +653,8 @@ def system_lib(cxx, name):
 
 def llvm_tool(cxx, name):
     """找 LLVM 工具：先看編譯器旁邊（bootstrap 的 clang 有帶），再找 PATH（含帶版本號的名稱）。"""
-    beside = os.path.join(os.path.dirname(cxx[0]), name)
+    exe = ".exe" if host_os() == "windows" else ""
+    beside = os.path.join(os.path.dirname(cxx[0]), name + exe)
     if os.path.exists(beside):
         return beside
     for cand in [name] + [f"{name}-{v}" for v in range(30, 14, -1)]:
@@ -700,10 +705,11 @@ def package_macos(work, binding_obj, libs, out_path):
 
 
 def package_windows(binding_obj, libs, substs, out_path):
-    """Windows：用 llvm-lib／lib 把 binding.obj 跟 SpiderMonkey 的 .lib 合成一個。"""
-    lib_tool = shutil.which("llvm-lib") or shutil.which("lib")
-    if not lib_tool:
-        raise SystemExit("找不到 llvm-lib 或 lib.exe")
+    """Windows：用 llvm-lib 把 binding.obj 跟 SpiderMonkey 的 .lib 合成一個。
+    bootstrap 的 clang-cl 旁邊就有 llvm-lib；msys bash 裡沒有 Visual Studio 的環境，PATH 上找不到 lib.exe。"""
+    lib_tool = llvm_tool(as_list(substs.get("CXX")), "llvm-lib")
+    if os.path.exists(out_path):
+        os.remove(out_path)
     run([lib_tool, "/NOLOGO", f"/OUT:{out_path}", binding_obj, *libs])
 
 
