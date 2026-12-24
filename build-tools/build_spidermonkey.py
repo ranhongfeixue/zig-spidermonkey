@@ -197,6 +197,9 @@ def _compile_rules(text):
 RULES = _compile_rules(RSYNC_RULES)
 
 
+# mach 在 Windows 上對原始碼路徑長度的限制
+WINDOWS_SRC_MAX = 62
+
 EXPORT_PREFIXES = ("v8__", "v8_inspector__", "sm__", "std__shared_ptr__v8__")
 
 
@@ -753,6 +756,9 @@ def main():
 
     mode = "-bootstrap" if args.bootstrap else ""
     src = os.path.join(cache, f"firefox-{args.version}{'-full' if args.bootstrap else ''}")
+    if host_os() == "windows" and len(src) > WINDOWS_SRC_MAX:
+        raise SystemExit(f"Windows 上原始碼路徑最多 {WINDOWS_SRC_MAX} 個字元（mach 的限制），目前是 {len(src)}：{src}\n"
+                         "請用較短的 --cache，例如 --cache D:/sm")
     extract(tarball, src, full=args.bootstrap)
     apply_source_patches(src)
     if os_name == "macos":

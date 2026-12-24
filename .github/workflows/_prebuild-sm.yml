@@ -43,6 +43,12 @@ jobs:
           echo "ARCH=$(echo "${{ inputs.target }}" | cut -d- -f1)" >> "$GITHUB_ENV"
           if [ "${{ inputs.build_type }}" = "debug" ]; then echo "SM_DEBUG_FLAG=--debug" >> "$GITHUB_ENV"; fi
 
+      # Windows：mach 要求原始碼路徑不超過 62 個字元，工作目錄底下太長，快取改放在 D:\sm
+      - name: Short cache path (Windows)
+        if: env.OS == 'windows'
+        shell: bash
+        run: echo "LP_CACHE=D:/sm" >> "$GITHUB_ENV"
+
       # 原始碼整包解開約 5 GB，加上 objdir 與工具鏈，Linux runner 的預設空間不太夠
       - name: Free disk space (Linux)
         if: env.OS == 'linux'
