@@ -1,0 +1,14 @@
+.{
+    .name = .spidermonkey,
+    .version = "0.1.0",
+    .fingerprint = 0x188259c4c527f334, // 改這個值有安全與信任上的影響
+    .minimum_zig_version = "0.16.0",
+    .dependencies = .{},
+    .paths = .{
+        "src/",
+        "build-tools/",
+        "README.md",
+        "build.zig",
+        "build.zig.zon",
+    },
+}

@@ -1,0 +1,54 @@
+name: build-release
+
+# 三個平台（Linux、macOS、Windows）的 SpiderMonkey 預編歸檔。
+# 推 tag（例如 v0.1.0）時編譯並放進 GitHub Release；也可以在 Actions 頁面手動執行（只上傳 artifact）。
+
+on:
+  push:
+    tags: ["**"]
+  workflow_dispatch:
+    inputs:
+      build_type:
+        description: "release 或 debug"
+        type: choice
+        options: [release, debug]
+        default: release
+
+permissions:
+  contents: write
+
+jobs:
+  build-x86_64-linux:
+    uses: ./.github/workflows/_prebuild-sm.yml
+    with:
+      runner: ubuntu-24.04
+      target: x86_64-linux
+      build_type: ${{ inputs.build_type || 'release' }}
+
+  build-aarch64-linux:
+    uses: ./.github/workflows/_prebuild-sm.yml
+    with:
+      runner: ubuntu-24.04-arm
+      target: aarch64-linux
+      build_type: ${{ inputs.build_type || 'release' }}
+
+  build-aarch64-macos:
+    uses: ./.github/workflows/_prebuild-sm.yml
+    with:
+      runner: macos-26
+      target: aarch64-macos
+      build_type: ${{ inputs.build_type || 'release' }}
+
+  build-x86_64-macos:
+    uses: ./.github/workflows/_prebuild-sm.yml
+    with:
+      runner: macos-26-intel
+      target: x86_64-macos
+      build_type: ${{ inputs.build_type || 'release' }}
+
+  build-x86_64-windows:
+    uses: ./.github/workflows/_prebuild-sm.yml
+    with:
+      runner: windows-2025
+      target: x86_64-windows
+      build_type: ${{ inputs.build_type || 'release' }}

@@ -1,0 +1,149 @@
+name: prebuild spidermonkey
+
+# 可重用的建置工作：在指定的 runner 上從 Firefox 原始碼編 SpiderMonkey 與 binding，
+# 跑 Zig 冒煙測試，上傳成 artifact；tag 觸發時另外放進 GitHub Release。
+#
+# 工具鏈一律用 Mozilla 官方 CI 的版本（build_spidermonkey.py --bootstrap → mach 自動下載
+# clang、Linux sysroot、macOS／Windows SDK、Rust、cbindgen），跟 Firefox 正式版同一套：
+# - Linux 用 glibc 2.28 的 sysroot 編，歸檔可以給 glibc 2.28 以上的系統用
+# - 不受 runner 上 clang／Xcode／Visual Studio 版本影響
+
+on:
+  workflow_call:
+    inputs:
+      runner:
+        type: string
+        required: true
+      target:
+        type: string
+        required: true
+        description: "Zig 的目標，例如 x86_64-linux、aarch64-macos、x86_64-windows"
+      build_type:
+        type: string
+        default: release
+
+permissions:
+  contents: write
+
+env:
+  LP_CACHE: .lp-cache
+
+jobs:
+  build:
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 300
+    steps:
+      - name: Parse target
+        shell: bash
+        run: |
+          echo "OS=$(echo "${{ inputs.target }}" | cut -d- -f2)" >> "$GITHUB_ENV"
+          echo "ARCH=$(echo "${{ inputs.target }}" | cut -d- -f1)" >> "$GITHUB_ENV"
+          if [ "${{ inputs.build_type }}" = "debug" ]; then echo "SM_DEBUG_FLAG=--debug" >> "$GITHUB_ENV"; fi
+
+      # 原始碼整包解開約 5 GB，加上 objdir 與工具鏈，Linux runner 的預設空間不太夠
+      - name: Free disk space (Linux)
+        if: env.OS == 'linux'
+        shell: bash
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL || true
+          df -h /
+
+      - uses: actions/setup-python@v6.2.0
+        if: env.OS != 'windows'
+        with:
+          python-version: '3.13'
+
+      # Windows：mach 要在 MozillaBuild（msys2 + Python）裡跑
+      - name: Install MozillaBuild (Windows)
+        if: env.OS == 'windows'
+        shell: pwsh
+        run: |
+          $installer = "$env:RUNNER_TEMP\MozillaBuildSetup.exe"
+          Invoke-WebRequest -Uri "https://ftp.mozilla.org/pub/mozilla/libraries/win32/MozillaBuildSetup-Latest.exe" -OutFile $installer
+          Start-Process -FilePath $installer -ArgumentList "/S" -Wait
+          if (-not (Test-Path "C:\mozilla-build\msys2\usr\bin\bash.exe")) { throw "MozillaBuild 安裝失敗" }
+
+      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
+
+      - name: Zig 0.16 zip-fetch workaround
+        shell: bash
+        run: mkdir -p "${ZIG_GLOBAL_CACHE_DIR:-$HOME/.cache/zig}/tmp"
+
+      - uses: actions/checkout@v6.0.2
+
+      - name: Read SpiderMonkey version from build.zig
+        shell: bash
+        run: echo "SM_VERSION=$(sed -n 's/^pub const SM_VERSION = "\(.*\)";/\1/p' build.zig)" >> "$GITHUB_ENV"
+
+      - name: Cache Firefox source tarball
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.LP_CACHE }}/firefox-${{ env.SM_VERSION }}.source.tar.xz
+          key: firefox-source-${{ env.SM_VERSION }}
+
+      # mach bootstrap 下載的工具鏈（clang、sysroot、SDK、Rust…）
+      - name: Cache Mozilla toolchains
+        uses: actions/cache@v4
+        with:
+          path: |
+            ${{ env.LP_CACHE }}/mozbuild-state
+            !${{ env.LP_CACHE }}/mozbuild-state/srcdirs
+          key: mozbuild-${{ env.OS }}-${{ env.ARCH }}-${{ env.SM_VERSION }}
+
+      - name: Fetch Firefox source
+        shell: bash
+        run: python3 build-tools/fetch_source.py --version "$SM_VERSION" --out "$LP_CACHE" --jobs 8
+
+      - name: Build SpiderMonkey (Linux / macOS)
+        if: env.OS != 'windows'
+        shell: bash
+        run: |
+          python3 build-tools/build_spidermonkey.py --version "$SM_VERSION" --cache "$LP_CACHE" \
+            --out dist --skip-fetch --bootstrap $SM_DEBUG_FLAG
+
+      - name: Build SpiderMonkey (Windows)
+        if: env.OS == 'windows'
+        shell: pwsh
+        run: |
+          $env:MOZILLABUILD = "C:\mozilla-build\"
+          $ws = ($env:GITHUB_WORKSPACE -replace '\\','/')
+          $cmd = "cd `"$ws`" && python3 build-tools/build_spidermonkey.py --version $env:SM_VERSION " +
+                 "--cache $env:LP_CACHE --out dist --skip-fetch --bootstrap $env:SM_DEBUG_FLAG"
+          & "C:\mozilla-build\msys2\usr\bin\bash.exe" -l -c $cmd
+          if ($LASTEXITCODE -ne 0) { throw "build failed" }
+
+      - name: Smoke test (zig build test)
+        if: env.OS != 'windows'
+        shell: bash
+        run: |
+          LIB=$(ls dist/libc_sm_*.a | head -1)
+          zig build test -Dprebuilt_sm_path="$PWD/$LIB" --summary all
+
+      # 確認歸檔在較舊的 glibc（2.31）目標也能連結、執行
+      - name: Smoke test against glibc 2.31 (Linux)
+        if: env.OS == 'linux'
+        shell: bash
+        run: |
+          LIB=$(ls dist/libc_sm_*.a | head -1)
+          zig build test -Dtarget="${ARCH}-linux-gnu.2.31" -Dprebuilt_sm_path="$PWD/$LIB" --summary all
+
+      - name: Name artifact
+        shell: bash
+        run: |
+          ls -la dist
+          echo "ARTIFACT=$(cd dist && ls libc_sm_* | grep -v '\.txt$' | head -1)" >> "$GITHUB_ENV"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.ARTIFACT }}
+          path: dist/*
+          if-no-files-found: error
+
+      - name: Upload to release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: ncipollo/release-action@v1
+        with:
+          allowUpdates: true
+          artifacts: dist/libc_sm_*
+          # 有連字號的 tag（v0.1.0-rc.1）當成 prerelease
+          prerelease: ${{ contains(github.ref_name, '-') }}
