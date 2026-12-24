@@ -80,6 +80,10 @@ def sha256_of(path):
 
 def main():
     """解析參數，並行下載、合併並驗證原始碼包。"""
+    # 輸出一律用 UTF-8（Windows 主控台預設 cp1252，印中文會當掉）
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
     ap = argparse.ArgumentParser()
     ap.add_argument("--version", required=True, help="Firefox 版本，例如 162.0")
     ap.add_argument("--out", required=True, help="輸出資料夾")

@@ -353,7 +353,7 @@ def path_maps(src, objdir):
     return sorted(pairs, key=lambda p: len(p[0]))
 
 
-def write_mozconfig(path, objdir, debug, target, jobs, bootstrap, src):
+def write_mozconfig(path, objdir, debug, target, jobs, bootstrap, src, os_name):
     """產生 SpiderMonkey 的 mozconfig。"""
     maps = path_maps(src, objdir)
     lines = [
@@ -366,8 +366,6 @@ def write_mozconfig(path, objdir, debug, target, jobs, bootstrap, src):
         "ac_add_options --disable-shared-js",
         "ac_add_options --disable-jemalloc",
         "ac_add_options --with-intl-api",
-        # zlib 用原始碼裡的那份並打包進歸檔，使用端不需要系統的 libz
-        "ac_add_options --without-system-zlib",
         "ac_add_options --enable-jit",
         # 嵌入端用 -fno-exceptions／-fno-rtti 也能直接連結
         "ac_add_options --disable-debug-symbols" if not debug else "ac_add_options --enable-debug-symbols",
@@ -378,6 +376,10 @@ def write_mozconfig(path, objdir, debug, target, jobs, bootstrap, src):
         lines += ["ac_add_options --disable-debug", "ac_add_options --enable-optimize=-O2"]
     if target:
         lines.append(f"ac_add_options --target={target}")
+    if os_name == "linux":
+        # zlib 用原始碼裡的那份並打包進歸檔，使用端不需要系統的 libz（只有 Linux 有這個選項，
+        # macOS、Windows 本來就用原始碼裡的 zlib）
+        lines.append("ac_add_options --without-system-zlib")
     # 編進 panic／assert 訊息的檔案路徑改寫掉（clang-cl 不支援 -ffile-prefix-map，Windows 只改 Rust 的）
     rust_maps = " ".join(f"--remap-path-prefix={a}={b}" for a, b in maps)
     lines.append(f'export RUSTFLAGS="{rust_maps}"')
@@ -702,6 +704,13 @@ def package_windows(binding_obj, libs, substs, out_path):
     run([lib_tool, "/NOLOGO", f"/OUT:{out_path}", binding_obj, *libs])
 
 
+def utf8_output():
+    """輸出一律用 UTF-8（Windows 主控台預設 cp1252，印中文會當掉）。"""
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
+
+
 def report_glibc(archive):
     """列出歸檔用到、只有較新 glibc 才有的符號（方便確認能不能給舊系統用）。"""
     newer = ("__isoc23_", "arc4random", "_dl_find_object", "__libc_single_threaded")
@@ -715,6 +724,7 @@ def report_glibc(archive):
 
 def main():
     """解析參數並跑完整個建置流程。"""
+    utf8_output()
     ap = argparse.ArgumentParser()
     ap.add_argument("--version", required=True, help="Firefox 版本，例如 162.0")
     ap.add_argument("--cache", required=True, help="快取資料夾（原始碼包、解壓的原始碼、objdir）")
@@ -751,7 +761,7 @@ def main():
     objdir = os.path.join(cache, f"sm-{args.version}-{os_name}-{arch}-{flavor}{mode}")
     if not args.rebuild_binding:
         mozconfig = os.path.join(cache, f"mozconfig-{os_name}-{arch}-{flavor}{mode}")
-        write_mozconfig(mozconfig, objdir, args.debug, args.target, args.jobs, args.bootstrap, src)
+        write_mozconfig(mozconfig, objdir, args.debug, args.target, args.jobs, args.bootstrap, src, os_name)
         env = mach_env(cache, args.bootstrap)
         env["MOZCONFIG"] = mozconfig
         run([sys.executable, os.path.join(src, "mach"), "--no-interactive", "build", f"-j{args.jobs}"], cwd=src, env=env)

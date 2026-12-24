@@ -27,6 +27,9 @@ permissions:
 
 env:
   LP_CACHE: .lp-cache
+  # Windows 主控台預設 cp1252，Python 印中文會當掉：一律用 UTF-8
+  PYTHONUTF8: '1'
+  PYTHONIOENCODING: utf-8
 
 jobs:
   build:
@@ -63,7 +66,10 @@ jobs:
           Start-Process -FilePath $installer -ArgumentList "/S" -Wait
           if (-not (Test-Path "C:\mozilla-build\msys2\usr\bin\bash.exe")) { throw "MozillaBuild 安裝失敗" }
 
+      # 固定 Zig 版本（build.zig 用的是 0.16 的 API，沒指定時會裝到最新版）
       - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
+        with:
+          version: 0.16.0
 
       - name: Zig 0.16 zip-fetch workaround
         shell: bash
