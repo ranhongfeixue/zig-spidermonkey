@@ -109,7 +109,7 @@ jobs:
         run: python3 build-tools/fetch_source.py --version "$SM_VERSION" --out "$LP_CACHE" --jobs 8
 
       - name: Build SpiderMonkey (Linux / macOS)
-        # 正常 30～45 分鐘；步驟自己先逾時（算失敗），後面的 Report build failure 才會跑；整個 job 逾時則是取消
+        # 正常 30～45 分鐘；步驟自己先逾時（算失敗），後面的 Report failure logs 才會跑；整個 job 逾時則是取消
         timeout-minutes: 120
         if: env.OS != 'windows'
         shell: bash
@@ -130,30 +130,35 @@ jobs:
           & "C:\mozilla-build\msys2\usr\bin\bash.exe" -l -c $cmd
           if ($LASTEXITCODE -ne 0) { throw "build failed" }
 
-      # 失敗時把錯誤行與日誌結尾寫成 annotation：不用登入就能從 API／頁面摘要看到原因
-      - name: Report build failure
-        if: (failure() || cancelled()) && hashFiles('build.log') != ''
-        shell: bash
-        run: |
-          esc() { sed -e 's/%/%25/g' -e 's/\r/%0D/g' | awk 'BEGIN{ORS="%0A"} {print}'; }
-          errs=$(grep -aE '(^|[^A-Za-z])(error|Error|ERROR)[: ]|Traceback|SystemExit|找不到' build.log | grep -av 'warning' | head -n 40 | cut -c1-400 | esc || true)
-          if [ -n "$errs" ]; then echo "::error title=build.log 的錯誤行::${errs}"; fi
-          echo "::error title=build.log 最後 60 行::$(tail -n 60 build.log | cut -c1-400 | esc)"
-
       - name: Smoke test (zig build test)
         if: env.OS != 'windows'
         shell: bash
         run: |
+          set -o pipefail
           LIB=$(ls dist/libc_sm_*.a | head -1)
-          zig build test -Dprebuilt_sm_path="$PWD/$LIB" --summary all
+          zig build test -Dprebuilt_sm_path="$PWD/$LIB" --summary all 2>&1 | tee test.log
 
       # 確認歸檔在較舊的 glibc（2.31）目標也能連結、執行
       - name: Smoke test against glibc 2.31 (Linux)
         if: env.OS == 'linux'
         shell: bash
         run: |
+          set -o pipefail
           LIB=$(ls dist/libc_sm_*.a | head -1)
-          zig build test -Dtarget="${ARCH}-linux-gnu.2.31" -Dprebuilt_sm_path="$PWD/$LIB" --summary all
+          zig build test -Dtarget="${ARCH}-linux-gnu.2.31" -Dprebuilt_sm_path="$PWD/$LIB" --summary all 2>&1 | tee -a test.log
+
+      # 失敗時把各日誌的錯誤行與結尾寫成 annotation：不用登入就能從 API／頁面摘要看到原因
+      - name: Report failure logs
+        if: failure() || cancelled()
+        shell: bash
+        run: |
+          esc() { sed -e 's/%/%25/g' -e 's/\r/%0D/g' | awk 'BEGIN{ORS="%0A"} {print}'; }
+          for log in build.log test.log; do
+            [ -f "$log" ] || continue
+            errs=$(grep -aE '(^|[^A-Za-z])(error|Error|ERROR)[: ]|Traceback|SystemExit|找不到|undefined|panic' "$log" | grep -av 'warning' | head -n 40 | cut -c1-400 | esc || true)
+            if [ -n "$errs" ]; then echo "::error title=${log} 的錯誤行::${errs}"; fi
+            echo "::error title=${log} 最後 60 行::$(tail -n 60 "$log" | cut -c1-400 | esc)"
+          done
 
       - name: Name artifact
         shell: bash
