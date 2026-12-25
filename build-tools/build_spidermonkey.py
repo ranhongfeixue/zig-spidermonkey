@@ -402,6 +402,8 @@ def mach_env(cache, bootstrap):
     env["MACH_BUILD_PYTHON_NATIVE_PACKAGE_SOURCE"] = "pip" if bootstrap else "none"
     env["MACH_NO_TERMINAL_FOOTER"] = "1"
     env["MACH_NO_WRITE_TIMES"] = "1"
+    # 編完不要發桌面通知：macOS runner 裝了 terminal-notifier，但沒有桌面環境，會一直卡住到逾時
+    env["MOZ_NOSPAM"] = "1"
     os.makedirs(env["MOZBUILD_STATE_PATH"], exist_ok=True)
     return env
 
