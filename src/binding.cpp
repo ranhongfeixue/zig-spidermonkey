@@ -1573,6 +1573,26 @@ void v8__Isolate__Dispose(Isolate* iso) {
     JS::SetJobQueue(cx, nullptr);
     js_delete(iso->jobs);
     iso->jobs = nullptr;
+    // 模組資訊與範本：JS_DestroyContext 的最後一次 GC 還會讀到用範本建立的物件的 JSClass（clasp、class_name；
+    // 搬出新生代時 allocKindForTenure 要看 class），所以記憶體要等它之後才釋放。以前在這裡先 free，最後的 GC
+    // 讀到已釋放（或被重新使用）的 JSClass，偶爾在結束時 General protection exception。
+    // 裡面的 JS::Heap 先清掉：寫入屏障要在 runtime 還在的時候跑，之後的解構就不用碰 runtime。
+    for (ModuleInfo* m : iso->modules) {
+        m->module = nullptr;
+        m->filename = JS::UndefinedValue();
+    }
+    for (auto* ft : iso->ftemplates) ft->class_name = JS::UndefinedValue();
+    for (auto* ot : iso->otemplates) {
+        for (auto* p : ot->props) {
+            p->key = JS::UndefinedValue();
+            p->value = JS::UndefinedValue();
+        }
+    }
+    iso->first_global = nullptr;
+    iso->job_data = nullptr;
+    iso->eval_sources = nullptr;
+    iso->cleanup_jobs.clear();
+    JS_DestroyContext(cx);
     for (ModuleInfo* m : iso->modules) js_delete(m);
     iso->modules.clear();
     for (auto* ft : iso->ftemplates) js_delete(ft);
@@ -1584,11 +1604,6 @@ void v8__Isolate__Dispose(Isolate* iso) {
     }
     iso->ftemplates.clear();
     iso->otemplates.clear();
-    iso->first_global = nullptr;
-    iso->job_data = nullptr;
-    iso->eval_sources = nullptr;
-    iso->cleanup_jobs.clear();
-    JS_DestroyContext(cx);
     tl_iso = (prev == iso) ? nullptr : prev;
     js_delete(iso);
 }
@@ -3182,6 +3197,21 @@ bool sm__Isolate__DumpHeap(Isolate* iso, const char* path) {
 }
 
 bool sm__Object__IsSame(const Object* a, const Object* b) { return ObjOf(a) != nullptr && ObjOf(a) == ObjOf(b); }
+
+bool sm__Object__SetImmutablePrototype(const Context* ctx, const Object* object) {
+    Isolate* iso = Cur();
+    JSContext* cx = iso->cx;
+    JSObject* raw = ObjOf(object);
+    if (!raw) return false;
+    JSAutoRealm ar(cx, GlobalOf(ctx));
+    JS::RootedObject obj(cx, raw);
+    bool succeeded = false;
+    if (!JS_SetImmutablePrototype(cx, obj, &succeeded)) {
+        OnFailure(iso);
+        return false;
+    }
+    return succeeded;
+}
 
 void sm__Isolate__SetJobData(Isolate* iso, const Object* data) { iso->job_data = data ? ObjOf(data) : nullptr; }
 

@@ -465,6 +465,12 @@ void sm__Isolate__SetPromiseRejectCallback(Isolate* isolate, sm__PromiseRejectCa
 // 兩個 handle 是不是同一個物件
 bool sm__Object__IsSame(const Object* a, const Object* b);
 
+// 物件的 [[Prototype]] 改成不可變（規格的 immutable prototype exotic object：Location、WindowProxy、Window 的原型鏈）：
+// 之後換成別的原型會失敗（Object.setPrototypeOf 丟「can't set prototype of this object」、Reflect.setPrototypeOf 回傳
+// false），設成同一個原型照樣成功，可擴充性不變。腳本建立的 Proxy 鎖的是它的 target（SpiderMonkey 的
+// ScriptedProxyHandler::setImmutablePrototype）。回傳是否設定成功。
+bool sm__Object__SetImmutablePrototype(const Context* ctx, const Object* object);
+
 // 錯誤物件的引擎報告：檔名與 1 起算的行、欄（語法錯誤是出錯的位置）；不是錯誤物件回傳 false。
 // 不讀物件的屬性，頁面改掉 fileName、stack 也不影響。filename 沒有時是空字串。
 bool sm__Error__Location(const Value* error, const Context* ctx, const String** filename, uint32_t* line, uint32_t* column);
