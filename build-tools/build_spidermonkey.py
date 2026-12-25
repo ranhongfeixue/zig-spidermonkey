@@ -586,9 +586,13 @@ def compile_binding(objdir, substs, os_name, debug, out_obj, maps):
         flags += as_list(substs.get("OS_COMPILE_CXXFLAGS")) + as_list(substs.get("OS_CXXFLAGS"))
         run(cxx + flags + defines + ["/c", src, f"/Fo{out_obj}"])
     else:
-        flags = ["-std=c++20", "-fno-exceptions", "-fno-rtti", "-fPIC", "-fvisibility=hidden",
+        flags = ["-std=c++20", "-fno-exceptions", "-fno-rtti", "-fPIC",
                  "-O2" if not debug else "-O0", "-g" if debug else "-g0", "-Wno-invalid-offsetof",
                  f"-I{include}", f"-I{os.path.join(ROOT, 'src')}"]
+        # Linux 打包時用 objcopy 把 C 介面以外的符號降成 local，隱藏的也能留成全域；
+        # macOS 的 ld -r -exported_symbols_list 不能匯出隱藏符號，所以只在 Linux 預設隱藏
+        if os_name == "linux":
+            flags += ["-fvisibility=hidden"]
         flags += ["-DDEBUG"] if debug else []
         flags += as_list(substs.get("OS_COMPILE_CXXFLAGS")) + as_list(substs.get("OS_CXXFLAGS"))
         flags += sysroot_flags(substs)
@@ -708,9 +712,51 @@ def package_windows(binding_obj, libs, substs, out_path):
     """Windows：用 llvm-lib 把 binding.obj 跟 SpiderMonkey 的 .lib 合成一個。
     bootstrap 的 clang-cl 旁邊就有 llvm-lib；msys bash 裡沒有 Visual Studio 的環境，PATH 上找不到 lib.exe。"""
     lib_tool = llvm_tool(as_list(substs.get("CXX")), "llvm-lib")
+    inputs = []
+    for lib in libs:
+        inputs += thin_archive_members(lib) or [lib]
     if os.path.exists(out_path):
         os.remove(out_path)
-    run([lib_tool, "/NOLOGO", f"/OUT:{out_path}", binding_obj, *libs])
+    run([lib_tool, "/NOLOGO", f"/OUT:{out_path}", binding_obj, *inputs])
+
+
+def thin_archive_members(path):
+    """薄歸檔（Mozilla 在 Windows 用 llvm-lib -llvmlibthin 建 .lib）只記成員的路徑、不含內容，
+    llvm-lib 不能把它當輸入合進一般歸檔：回傳成員物件檔的路徑。不是薄歸檔回傳 None。"""
+    with open(path, "rb") as f:
+        data = f.read()
+    if not data.startswith(b"!<thin>\n"):
+        return None
+    base = os.path.dirname(path)
+    pos, longnames, members = 8, b"", []
+    while pos + 60 <= len(data):
+        hdr = data[pos:pos + 60]
+        name = hdr[:16].decode("latin-1").rstrip()
+        size = int(hdr[48:58].decode("latin-1").strip() or 0)
+        body = pos + 60
+        if name == "//":
+            # 長檔名表：薄歸檔裡這張表的內容是有存的
+            longnames = data[body:body + size]
+            pos = body + size + (size & 1)
+            continue
+        if name in ("/", "/SYM64/", "/<ECSYMBOLS>/"):
+            # 符號表內容也有存
+            pos = body + size + (size & 1)
+            continue
+        if name.startswith("/") and name[1:].isdigit():
+            off = int(name[1:])
+            end = longnames.index(b"\n", off)
+            member = longnames[off:end].decode("utf-8").rstrip("/")
+        else:
+            member = name.rstrip("/")
+        full = os.path.normpath(member if os.path.isabs(member) else os.path.join(base, member))
+        if not os.path.exists(full):
+            raise SystemExit(f"{path} 的成員找不到：{full}")
+        if os.path.getsize(full) != size:
+            log(f"注意：{path} 記的 {os.path.basename(full)} 是 {size} bytes，實際檔案是 {os.path.getsize(full)} bytes（改用實際檔案）")
+        members.append(full)
+        pos = body  # 一般成員的內容不在薄歸檔裡
+    return members
 
 
 def utf8_output():
