@@ -89,7 +89,7 @@ binding.cpp 開頭有完整說明，重點：
 |---|---|---|
 | x86_64-linux | ubuntu-24.04 | `libc_sm_162.0_linux_x86_64.a` |
 | aarch64-linux | ubuntu-24.04-arm | `libc_sm_162.0_linux_aarch64.a` |
-| aarch64-macos | macos-26 | `libc_sm_162.0_macos_aarch64.a` |
+| aarch64-macos | macos-15 | `libc_sm_162.0_macos_aarch64.a` |
 | x86_64-macos | macos-26-intel | `libc_sm_162.0_macos_x86_64.a` |
 | x86_64-windows | windows-2025 | `libc_sm_162.0_windows_x86_64.lib` |
 
