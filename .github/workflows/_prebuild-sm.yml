@@ -21,6 +21,10 @@ on:
       build_type:
         type: string
         default: release
+      cross_triple:
+        type: string
+        default: ''
+        description: "交叉編譯的 LLVM 三元組（例如在 Intel Mac 上編 aarch64-apple-darwin）；冒煙測試只編譯、連結，不執行"
 
 permissions:
   contents: write
@@ -44,6 +48,7 @@ jobs:
           echo "OS=$(echo "${{ inputs.target }}" | cut -d- -f2)" >> "$GITHUB_ENV"
           echo "ARCH=$(echo "${{ inputs.target }}" | cut -d- -f1)" >> "$GITHUB_ENV"
           if [ "${{ inputs.build_type }}" = "debug" ]; then echo "SM_DEBUG_FLAG=--debug" >> "$GITHUB_ENV"; fi
+          if [ -n "${{ inputs.cross_triple }}" ]; then echo "SM_TARGET_FLAG=--target ${{ inputs.cross_triple }}" >> "$GITHUB_ENV"; fi
 
       # Windows：mach 要求原始碼路徑不超過 62 個字元，工作目錄底下太長，快取改放在 D:\sm
       - name: Short cache path (Windows)
@@ -116,7 +121,7 @@ jobs:
         run: |
           set -o pipefail
           python3 build-tools/build_spidermonkey.py --version "$SM_VERSION" --cache "$LP_CACHE" \
-            --out dist --skip-fetch --bootstrap $SM_DEBUG_FLAG 2>&1 | tee build.log
+            --out dist --skip-fetch --bootstrap $SM_DEBUG_FLAG $SM_TARGET_FLAG 2>&1 | tee build.log
 
       - name: Build SpiderMonkey (Windows)
         timeout-minutes: 120
@@ -136,7 +141,12 @@ jobs:
         run: |
           set -o pipefail
           LIB=$(ls dist/libc_sm_*.a | head -1)
-          zig build test -Dprebuilt_sm_path="$PWD/$LIB" --summary all 2>&1 | tee test.log
+          if [ -n "${{ inputs.cross_triple }}" ]; then
+            # 交叉編譯的產物本機跑不了：只編譯、連結（確認歸檔沒有缺符號）
+            zig build test-build -Dtarget="${ARCH}-${OS}" -Dprebuilt_sm_path="$PWD/$LIB" --summary all 2>&1 | tee test.log
+          else
+            zig build test -Dprebuilt_sm_path="$PWD/$LIB" --summary all 2>&1 | tee test.log
+          fi
 
       # 確認歸檔在較舊的 glibc（2.31）目標也能連結、執行
       - name: Smoke test against glibc 2.31 (Linux)

@@ -89,11 +89,11 @@ binding.cpp 開頭有完整說明，重點：
 |---|---|---|
 | x86_64-linux | ubuntu-24.04 | `libc_sm_162.0_linux_x86_64.a` |
 | aarch64-linux | ubuntu-24.04-arm | `libc_sm_162.0_linux_aarch64.a` |
-| aarch64-macos | macos-15 | `libc_sm_162.0_macos_aarch64.a` |
+| aarch64-macos | macos-26-intel（交叉編譯） | `libc_sm_162.0_macos_aarch64.a` |
 | x86_64-macos | macos-26-intel | `libc_sm_162.0_macos_x86_64.a` |
 | x86_64-windows | windows-2025 | `libc_sm_162.0_windows_x86_64.lib` |
 
-每個工作都用 `--bootstrap`（Mozilla 官方工具鏈），編完跑 `zig build test`；Linux 另外以 `-Dtarget=<arch>-linux-gnu.2.31` 再連結、測一次，確認較舊的 Linux（glibc 2.31）也能用。Windows 只編不測（Zig 端還沒有 Windows 的測試設定）。Mozilla 工具鏈與原始碼包都有 `actions/cache`，第二次以後快很多。
+每個工作都用 `--bootstrap`（Mozilla 官方工具鏈），編完跑 `zig build test`；Linux 另外以 `-Dtarget=<arch>-linux-gnu.2.31` 再連結、測一次，確認較舊的 Linux（glibc 2.31）也能用。Windows 只編不測（Zig 端還沒有 Windows 的測試設定）。aarch64-macos 因為 arm64 的 Mac runner 常常排不到，改在 Intel Mac 上交叉編譯，冒煙測試只編譯、連結（`zig build test-build`），不執行。Mozilla 工具鏈與原始碼包都有 `actions/cache`，第二次以後快很多。
 
 ## 更新 SpiderMonkey 版本
 

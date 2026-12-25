@@ -103,6 +103,9 @@ pub fn build(b: *std.Build) !void {
     const run_tests = b.addRunArtifact(tests);
     const test_step = b.step("test", "執行冒煙測試（需要 libc_sm 歸檔）");
     test_step.dependOn(&run_tests.step);
+    // 交叉編譯時本機跑不了測試（例如在 Intel Mac 上編 aarch64）：只編譯並連結，確認歸檔沒有缺符號
+    const test_build_step = b.step("test-build", "只編譯、連結冒煙測試，不執行（交叉編譯用）");
+    test_build_step.dependOn(&b.addInstallArtifact(tests, .{}).step);
 }
 
 /// 連結 libc_sm 歸檔與 SpiderMonkey 需要的系統函式庫。

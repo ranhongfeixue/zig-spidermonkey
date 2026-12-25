@@ -35,9 +35,11 @@ jobs:
   build-aarch64-macos:
     uses: ./.github/workflows/_prebuild-sm.yml
     with:
-      # macos-26 的 arm64 機器常常排不到（容量不足被取消）；SDK 與工具鏈由 bootstrap 下載，不依賴 runner 的 Xcode
-      runner: macos-15
+      # arm64 的 Mac runner 常常排不到（容量不足被取消），改在 Intel Mac 上交叉編譯；
+      # 冒煙測試在 Intel 上跑不了 arm64，只編譯、連結
+      runner: macos-26-intel
       target: aarch64-macos
+      cross_triple: aarch64-apple-darwin
       build_type: ${{ inputs.build_type || 'release' }}
 
   build-x86_64-macos:

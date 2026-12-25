@@ -573,9 +573,12 @@ def patch_macos_sdk_min(src):
         f.write(text)
 
 
-def compile_binding(objdir, substs, os_name, debug, out_obj, maps):
+def compile_binding(objdir, substs, os_name, debug, out_obj, maps, target=""):
     """用 SpiderMonkey 自己的編譯器與旗標編 src/binding.cpp。"""
     cxx = as_list(substs.get("CXX"))
+    # 交叉編譯（例如在 Intel Mac 上編 aarch64）：mach 的 CXX 沒帶目標時補上
+    if target and os_name != "windows" and not any(t.startswith(("--target", "-target")) for t in cxx):
+        cxx += [f"--target={target}"]
     include = os.path.join(objdir, "dist", "include")
     src = os.path.join(ROOT, "src", "binding.cpp")
     version = substs.get("MOZILLA_VERSION", "")
@@ -836,7 +839,7 @@ def main():
     os.makedirs(work, exist_ok=True)
     obj_ext = ".obj" if os_name == "windows" else ".o"
     binding_obj = os.path.join(work, "binding" + obj_ext)
-    compile_binding(objdir, substs, os_name, args.debug, binding_obj, path_maps(src, objdir))
+    compile_binding(objdir, substs, os_name, args.debug, binding_obj, path_maps(src, objdir), args.target)
     libs = js_libs(objdir, os_name)
 
     suffix = "_debug" if args.debug else ""
