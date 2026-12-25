@@ -717,7 +717,12 @@ def package_windows(binding_obj, libs, substs, out_path):
         inputs += thin_archive_members(lib) or [lib]
     if os.path.exists(out_path):
         os.remove(out_path)
-    run([lib_tool, "/NOLOGO", f"/OUT:{out_path}", binding_obj, *inputs])
+    # 展開後有上千個物件檔，命令列會超過 Windows 的 32K 字元上限：改用 response file
+    rsp = os.path.join(os.path.dirname(binding_obj), "llvm-lib.rsp")
+    with open(rsp, "w", encoding="utf-8") as f:
+        f.write("\n".join(f'"{p}"' for p in [binding_obj, *inputs]) + "\n")
+    log(f"llvm-lib 輸入：{len(inputs) + 1} 個檔案（{rsp}）")
+    run([lib_tool, "/NOLOGO", f"/OUT:{out_path}", f"@{rsp}"])
 
 
 def thin_archive_members(path):
