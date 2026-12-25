@@ -113,6 +113,12 @@ jobs:
         shell: bash
         run: python3 build-tools/fetch_source.py --version "$SM_VERSION" --out "$LP_CACHE" --jobs 8
 
+      # 交叉編譯：mach 會用 runner 上 rustup 的 Rust，要先裝目標的標準函式庫
+      - name: Add Rust target (cross)
+        if: inputs.cross_triple != ''
+        shell: bash
+        run: rustup target add "${{ inputs.cross_triple }}"
+
       - name: Build SpiderMonkey (Linux / macOS)
         # 正常 30～45 分鐘；步驟自己先逾時（算失敗），後面的 Report failure logs 才會跑；整個 job 逾時則是取消
         timeout-minutes: 120
