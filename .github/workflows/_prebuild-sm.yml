@@ -149,7 +149,10 @@ jobs:
           LIB=$(ls dist/libc_sm_*.a | head -1)
           if [ -n "${{ inputs.cross_triple }}" ]; then
             # 交叉編譯的產物本機跑不了：只編譯、連結（確認歸檔沒有缺符號）
-            zig build test-build -Dtarget="${ARCH}-${OS}" -Dprebuilt_sm_path="$PWD/$LIB" --summary all 2>&1 | tee test.log
+            # Zig 交叉編譯時不會自己找 macOS SDK（framework 在 SDK 裡）：用 --sysroot 指定
+            SYSROOT=()
+            if [ "$OS" = macos ]; then SYSROOT=(--sysroot "$(xcrun --show-sdk-path)"); fi
+            zig build test-build -Dtarget="${ARCH}-${OS}" "${SYSROOT[@]}" -Dprebuilt_sm_path="$PWD/$LIB" --summary all 2>&1 | tee test.log
           else
             zig build test -Dprebuilt_sm_path="$PWD/$LIB" --summary all 2>&1 | tee test.log
           fi

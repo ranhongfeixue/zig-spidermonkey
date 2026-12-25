@@ -122,6 +122,11 @@ fn linkSpiderMonkey(m: *std.Build.Module, lib: LazyPath, os_tag: std.Target.Os.T
         .macos => {
             // macOS 的歸檔用系統 libc++（std::__1），由 Zig 提供
             m.link_libcpp = true;
+            // 交叉編譯（例如在 Intel Mac 上編 aarch64）時 Zig 不會自己找 SDK：用 --sysroot 指定，
+            // 例如 --sysroot "$(xcrun --show-sdk-path)"
+            if (m.owner.sysroot) |sdk| {
+                m.addSystemFrameworkPath(.{ .cwd_relative = m.owner.pathJoin(&.{ sdk, "System/Library/Frameworks" }) });
+            }
             m.linkFramework("CoreFoundation", .{});
             m.linkFramework("Security", .{});
         },
